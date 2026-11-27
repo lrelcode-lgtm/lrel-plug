@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lrel.plug">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Lrel.plug</title>
+<style>
+  :root {
+    --accent: #ff5fae;
+    --panel: rgba(18, 16, 22, 0.82);
+    --line: rgba(255, 255, 255, 0.10);
+    --text: #f4f0f7;
+    --muted: rgba(244, 240, 247, 0.58);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-t: env(safe-area-inset-top, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--text);
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #view { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; }
+  .hidden { display: none !important; }
+
+  /* ---------- pantalla de inicio */
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 32px; text-align: center;
+    background: radial-gradient(120% 80% at 50% 0%, #3a1d3c 0%, #0b080d 60%, #000 100%); }
+  #start h1 { margin: 0; font-size: 40px; letter-spacing: -0.02em; font-weight: 700; }
+  #start h1 span { color: var(--accent); }
+  #start p { margin: 0 0 18px; color: var(--muted); max-width: 300px; }
+  .big { width: 100%; max-width: 300px; padding: 16px; border-radius: 16px; border: 1px solid var(--line);
+    background: rgba(255,255,255,0.06); color: var(--text); font: inherit; font-weight: 600; font-size: 17px; }
+  .big.primary { background: var(--accent); border-color: transparent; color: #1a0712; }
+  #msg { color: #ffb3c9; max-width: 320px; min-height: 1.4em; }
+
+  /* ---------- barra superior */
+  #top { position: fixed; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 10px) 12px 10px;
+    display: flex; align-items: center; gap: 8px;
+    background: linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0)); }
+  .tabs { display: flex; background: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+  .tabs button { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600;
+    padding: 8px 16px; border-radius: 999px; }
+  .tabs button.on { background: var(--text); color: #120d14; }
+  .spacer { flex: 1; }
+  .icon { width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: rgba(0,0,0,0.45);
+    color: var(--text); display: grid; place-items: center; padding: 0; }
+  .icon svg { width: 22px; height: 22px; }
+
+  /* ---------- panel de controles */
+  #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 12px calc(var(--safe-b) + 12px); }
+  #sheet { background: var(--panel); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+  #handle { width: 100%; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px;
+    padding: 10px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #handle::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.28); }
+  #controls { max-height: 34vh; overflow-y: auto; padding: 2px 16px 10px; -webkit-overflow-scrolling: touch; }
+  #sheet.closed #controls { display: none; }
+  .row { display: grid; grid-template-columns: 104px 1fr 40px; align-items: center; gap: 10px; min-height: 40px; }
+  .row label { font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row output { font-size: 13px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; background: transparent; margin: 0; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--accent) var(--p, 50%), rgba(255,255,255,0.18) var(--p, 50%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; margin-top: -10px; box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+  .switch { justify-self: start; width: 50px; height: 30px; border-radius: 15px; border: 0; background: rgba(255,255,255,0.18);
+    position: relative; padding: 0; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; transition: transform .15s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(20px); }
+  input[type=color] { justify-self: start; width: 50px; height: 30px; border: 0; border-radius: 8px; padding: 0; background: none; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 1px solid var(--line); border-radius: 8px; }
+  .chip { justify-self: start; border: 1px solid var(--line); background: rgba(255,255,255,0.08); color: var(--text);
+    font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 999px; }
+
+  /* ---------- botones de captura */
+  #capture { display: flex; align-items: center; justify-content: center; gap: 28px; padding: 12px 0 2px; }
+  #rec { width: 72px; height: 72px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 0;
+    display: grid; place-items: center; }
+  #rec::after { content: ""; width: 56px; height: 56px; border-radius: 50%; background: #ff3b5c; transition: all .2s; }
+  #rec.on::after { width: 28px; height: 28px; border-radius: 7px; }
+  #timer { position: fixed; top: calc(var(--safe-t) + 64px); left: 50%; transform: translateX(-50%);
+    background: #ff3b5c; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; padding: 4px 12px; border-radius: 8px; }
+
+  /* ---------- hoja para guardar */
+  #save { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: flex-end; justify-content: center;
+    padding: 12px 12px calc(var(--safe-b) + 12px); }
+  #save .card { width: 100%; max-width: 420px; background: #18141b; border: 1px solid var(--line); border-radius: 22px;
+    padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  #save video, #save img { width: 100%; max-height: 46vh; object-fit: contain; border-radius: 12px; background: #000; }
+  #save .big { max-width: none; }
+  #save a.big { text-align: center; text-decoration: none; }
+  #err { position: fixed; left: 12px; right: 12px; top: calc(var(--safe-t) + 70px); background: #3b0d17; color: #ffd0da;
+    border-radius: 12px; padding: 12px; font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 50vh; overflow: auto; }
+  body.clean #top, body.clean #panel { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view"></canvas></div>
+
+<section id="start">
+  <h1>Lrel<span>.plug</span></h1>
+  <p>Efectos visuales en vivo con la cámara de tu celular: cromo líquido, felpa y movimiento holográfico.</p>
+  <button class="big primary" id="btnCam">Abrir cámara</button>
+  <button class="big" id="btnFile">Usar un video o foto</button>
+  <button class="big" id="btnDemo">Probar con un demo</button>
+  <div id="msg"></div>
+</section>
+
+<header id="top" class="hidden">
+  <div class="tabs" id="tabs"></div>
+  <div class="spacer"></div>
+  <button class="icon" id="btnFlip" title="Cambiar cámara" aria-label="Cambiar cámara">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13.5a2.5 2.5 0 0 0 4.6 1.3M14.5 12.5a2.5 2.5 0 0 0-4.6-1.3"/><path d="M14 15h.5v.5M10 11h-.5v-.5"/></svg>
+  </button>
+  <button class="icon" id="btnSource" title="Elegir video o foto" aria-label="Elegir video o foto">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>
+  </button>
+</header>
+
+<footer id="panel" class="hidden">
+  <div id="sheet">
+    <button id="handle">Controles</button>
+    <div id="controls"></div>
+  </div>
+  <div id="capture">
+    <button class="icon" id="btnPhoto" title="Foto" aria-label="Tomar foto">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/></svg>
+    </button>
+    <button id="rec" aria-label="Grabar video"></button>
+    <button class="icon" id="btnClean" title="Ocultar controles" aria-label="Ocultar controles">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+</footer>
+
+<div id="timer" class="hidden">0:00</div>
+
+<section id="save" class="hidden">
+  <div class="card">
+    <div id="preview"></div>
+    <button class="big primary" id="btnShare">Guardar / compartir</button>
+    <a class="big" id="lnkDownload" download>Descargar archivo</a>
+    <button class="big" id="btnClose">Cerrar</button>
+  </div>
+</section>
+
+<pre id="err" class="hidden"></pre>
+<input type="file" id="file" accept="video/*,image/*" class="hidden">
+
+<script src="shaders.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
