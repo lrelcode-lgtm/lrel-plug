@@ -108,6 +108,7 @@ function buildPrograms() {
     copy: program(S.L_VS, COPY_FS, 'copy'),
     lMask: program(S.L_VS, S.L_FS_MASK, 'Liquid mask'), lBlur: program(S.L_VS, S.L_FS_BLUR, 'Liquid blur'),
     lShade: program(S.L_VS, S.L_FS_SHADE, 'Liquid shade'),
+    lQuart: program(S.L_VS, S.L_FS_QUART, 'Liquid fur quart'), lVel: program(S.L_VS, S.L_FS_VEL, 'Liquid fur inertia'),
     mLum: program(S.M_VS, S.M_FS_LUM, 'Motion lum'), mLK: program(S.M_VS, S.M_FS_LK, 'Motion flow'),
     mSmooth: program(S.M_VS, S.M_FS_SMOOTH, 'Motion smooth'), mFx: program(S.M_VS, S.M_FS_FX, 'Motion fx'),
     mOut: program(S.M_VS, S.M_FS_OUT, 'Motion out'),
@@ -200,6 +201,9 @@ function ensureBuffers() {
   bufs.In = target(w, h, false);
   if (state.fx === 'liquid') {
     for (const n of ['M', 'B1', 'B2', 'B3', 'B4']) bufs[n] = target(w, h, true);
+    const qw = Math.max(16, Math.floor(w / 4)), qh = Math.max(9, Math.floor(h / 4));
+    Object.assign(bufs, { qw, qh, Q0: target(qw, qh, true), Q1: target(qw, qh, true), V0: target(qw, qh, true), V1: target(qw, qh, true) });
+    furState = false;
   } else if (state.fx === 'glitch') {
     for (const n of ['A', 'B', 'E0', 'E1']) bufs[n] = target(w, h, true);
     clearGlitch();
@@ -233,7 +237,7 @@ function upload() {
   P.copy.t('Src', 0, srcTex); draw();
 }
 
-let furClock = 0;
+let furClock = 0, furState = false, furPing = 0;
 function renderLiquid(dt) {
   clock += dt * V('Waves') * 3.0;
   furClock = (furClock + dt) % 2000;   // el pelo de Plush fluye siempre
@@ -246,8 +250,18 @@ function renderLiquid(dt) {
   blur(bufs.M, bufs.B1, [1, 0], radius); blur(bufs.B1, bufs.B2, [0, 1], radius);
   const r2 = radius * 3.2 + 12 * H / 1080;
   blur(bufs.B2, bufs.B3, [1, 0], r2); blur(bufs.B3, bufs.B4, [0, 1], r2);
+  // pelo con inercia (mismo cálculo que el plugin): forma ancha a 1/4 → velocidad + resorte
+  if (V('Plush') > 0.001) {
+    const a = furPing, b = 1 - furPing, Q = [bufs.Q0, bufs.Q1], Vb = [bufs.V0, bufs.V1];
+    let p = P.lQuart; drawTo(Q[b], p); p.t('Src', 0, bufs.B4.tex); p.u('SrcTexel', 1 / W, 1 / H); p.u('MaxUV', 1, 1); draw();
+    if (!furState) for (const t of Vb) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    p = P.lVel; drawTo(Vb[b], p); p.t('Cur', 0, Q[b].tex); p.t('Prev', 1, Q[a].tex); p.t('State', 2, Vb[a].tex);
+    p.u('Texel', 1 / bufs.qw, 1 / bufs.qh); p.u('Res', W, H); p.u('PxK', H / 1080); p.u('Dt', Math.max(1 / 240, dt));
+    p.u('Valid', furState ? 1 : 0); p.u('MaxUV', 1, 1); draw();
+    furPing = b; furState = true;
+  } else furState = false;
   const s = P.lShade; drawTo(null, s);
-  s.t('Src', 0, bufs.In.tex); s.t('H', 1, bufs.B2.tex); s.t('H2', 2, bufs.B4.tex);
+  s.t('Src', 0, bufs.In.tex); s.t('H', 1, bufs.B2.tex); s.t('H2', 2, bufs.B4.tex); s.t('Vel', 3, (furPing ? bufs.V1 : bufs.V0).tex);
   s.u('Texel', 1 / W, 1 / H); s.u('Relief', V('Relief')); s.u('Holo', V('Holo')); s.u('Rainbow', V('Rainbow'));
   s.u('Satin', V('Satin')); s.u('Plush', V('Plush')); s.u('PlushCol', ...hex2rgb(V('Plush Color')));
   s.u('PxScale', H / 1080); s.u('Time', clock); s.u('FurTime', furClock); s.u('Mix', V('Mix')); s.u('Aspect', W / H);
