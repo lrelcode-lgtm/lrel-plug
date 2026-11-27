@@ -233,8 +233,10 @@ function upload() {
   P.copy.t('Src', 0, srcTex); draw();
 }
 
+let furClock = 0;
 function renderLiquid(dt) {
   clock += dt * V('Waves') * 3.0;
+  furClock = (furClock + dt) % 2000;   // el pelo de Plush fluye siempre
   const m = P.lMask; drawTo(bufs.M, m);
   m.t('Src', 0, bufs.In.tex); m.u('Thresh', V('Threshold')); m.u('Invert', V('Invert') ? 1 : 0);
   m.u('AlphaShape', V('Alpha Shape') ? 1 : 0); m.u('Texel', 1 / W, 1 / H); m.u('MaxUV', 1, 1); draw();
@@ -248,7 +250,7 @@ function renderLiquid(dt) {
   s.t('Src', 0, bufs.In.tex); s.t('H', 1, bufs.B2.tex); s.t('H2', 2, bufs.B4.tex);
   s.u('Texel', 1 / W, 1 / H); s.u('Relief', V('Relief')); s.u('Holo', V('Holo')); s.u('Rainbow', V('Rainbow'));
   s.u('Satin', V('Satin')); s.u('Plush', V('Plush')); s.u('PlushCol', ...hex2rgb(V('Plush Color')));
-  s.u('PxScale', H / 1080); s.u('Time', clock); s.u('Mix', V('Mix')); s.u('Aspect', W / H);
+  s.u('PxScale', H / 1080); s.u('Time', clock); s.u('FurTime', furClock); s.u('Mix', V('Mix')); s.u('Aspect', W / H);
   s.u('Bg', ...hex2rgb(V('Background'))); s.u('MaxUV', 1, 1); draw();
 }
 
