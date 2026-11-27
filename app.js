@@ -15,11 +15,18 @@ const FX = {
     { id: 'Clear', type: 'event' },
   ] },
 };
+// Lrel.plug (recrea RokVid): sus shaders van cifrados en p.enc y solo se abren con el link privado (#k=clave)
+const FX_PRIVATE = { lrel: { name: 'Lrel.plug', params: [
+  { id: 'Error', def: 0 }, { id: 'Candy', def: 0 }, { id: 'Stark', def: 0 }, { id: 'Ghost', def: 0 }, { id: 'Wet', def: 1 },
+  { id: 'Feedback 30 fps', type: 'bool', def: true }, { id: 'Clear', type: 'event' },
+] } };
 const STORE = 'lrelweb.v1';
 const state = { fx: 'liquid', values: {}, quality: 1280 };
+function initValues(k) { state.values[k] = {}; for (const p of FX[k].params) if (p.type !== 'event') state.values[k][p.id] = p.def; }
 for (const k in FX) { state.values[k] = {}; for (const p of FX[k].params) if (p.type !== 'event') state.values[k][p.id] = p.def; }
-try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) { state.fx = FX[s.fx] ? s.fx : state.fx;
-  for (const k in FX) Object.assign(state.values[k], (s.values || {})[k] || {}); } } catch (e) {}
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem(STORE)); if (saved) { state.fx = FX[saved.fx] ? saved.fx : state.fx;
+  for (const k in FX) Object.assign(state.values[k], (saved.values || {})[k] || {}); } } catch (e) {}
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ fx: state.fx, values: state.values })); } catch (e) {} };
 const V = (id) => state.values[state.fx][id];
 const hex2rgb = (h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16) / 255);
@@ -50,6 +57,42 @@ function program(vsSrc, fsSrc, label) {
       if (v.length === 1) gl.uniform1f(l, v[0]); else if (v.length === 2) gl.uniform2f(l, v[0], v[1]); else gl.uniform3f(l, v[0], v[1], v[2]); },
     t(name, unit, tex) { if (!(name in loc)) loc[name] = gl.getUniformLocation(p, name);
       gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); if (loc[name]) gl.uniform1i(loc[name], unit); } };
+}
+
+// ---------- link privado: descifra p.enc (AES-256-CBC, clave derivada con PBKDF2-SHA256, formato de openssl enc)
+const KEYSTORE = 'lrelweb.key';
+async function decryptPrivate(pass) {
+  const buf = new Uint8Array(await (await fetch('p.enc', { cache: 'no-store' })).arrayBuffer());
+  if (new TextDecoder().decode(buf.slice(0, 8)) !== 'Salted__') throw new Error('p.enc inválido');
+  const salt = buf.slice(8, 16), data = buf.slice(16);
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base, 384));
+  const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-CBC', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: bits.slice(32, 48) }, key, data);
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+let PRIV = null;
+async function unlock() {
+  const m = location.hash.match(/k=([A-Za-z0-9_-]+)/);
+  const pass = m ? m[1] : localStorage.getItem(KEYSTORE);
+  if (!pass) return;
+  // la clave no se queda en la barra de direcciones (por si haces captura de pantalla)
+  if (m) history.replaceState(null, '', location.pathname + location.search);
+  try { PRIV = await decryptPrivate(pass); } catch (e) { localStorage.removeItem(KEYSTORE); return; }
+  localStorage.setItem(KEYSTORE, pass);
+  // Lrel.plug va primero: es el plugin original
+  const all = Object.assign({}, FX_PRIVATE, FX); for (const k in FX) delete FX[k]; Object.assign(FX, all);
+  initValues('lrel'); if (saved && saved.values && saved.values.lrel) Object.assign(state.values.lrel, saved.values.lrel);
+  if (saved && saved.fx === 'lrel') state.fx = 'lrel';
+  if (P) buildPrivatePrograms();
+  buildTabs(); buildControls();
+}
+function buildPrivatePrograms() {
+  if (!PRIV || !P || P.pStark) return;
+  const S = PRIV;
+  Object.assign(P, { pStark: program(S.P_VS, S.P_FS_STARK, 'Stark'), pErrFb: program(S.P_VS, S.P_FS_ERRFB, 'Error fb'),
+    pErrMix: program(S.P_VS, S.P_FS_ERRMIX, 'Error mix'), pTail: program(S.P_VS, S.P_FS_TAIL, 'Candy/Ghost'),
+    pOut: program(S.P_VS, S.P_FS_OUT, 'Wet') });
 }
 
 let P = null;
@@ -149,6 +192,11 @@ function ensureBuffers() {
   bufs.In = target(w, h, false);
   if (state.fx === 'liquid') {
     for (const n of ['M', 'B1', 'B2', 'B3', 'B4']) bufs[n] = target(w, h, true);
+  } else if (state.fx === 'lrel') {
+    // como en el plugin: estados de feedback de 8 bits (igual que Jitter) y la mezcla de Error en 16 bits
+    bufs.Y = target(w, h, true);
+    for (const n of ['S0', 'S1', 'E0', 'E1', 'G0', 'G1']) bufs[n] = target(w, h, false);
+    clearLrel();
   } else {
     const lw = Math.max(32, Math.floor(w / 6)), lh = Math.max(18, Math.floor(h / 6));
     Object.assign(bufs, { lw, lh, L0: target(lw, lh, true), L1: target(lw, lh, true), F0: target(lw, lh, true), F1: target(lw, lh, true),
@@ -224,6 +272,29 @@ function renderMotion(dtFrame) {
   p.u('Wet', V('Wet')); p.u('View', V('Motion View') ? 1 : 0); p.u('LowSize', B.lw, B.lh); p.u('MaxUV', 1, 1); draw();
 }
 
+let lastStep = 0;
+function clearLrel() {
+  for (const n of ['S0', 'S1', 'E0', 'E1', 'G0', 'G1']) { gl.bindFramebuffer(gl.FRAMEBUFFER, bufs[n].fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+  haveState = false;
+}
+function renderLrel(now) {
+  const B = bufs;
+  if (!haveState && !B.cleared) { clearLrel(); B.cleared = true; }
+  // RokVid corría a 30 fps: con "Feedback 30 fps" el feedback avanza a ese ritmo aunque la pantalla vaya a 60
+  const step = !haveState || !V('Feedback 30 fps') || (now - lastStep) / 1000 >= 1 / 30 - 0.002;
+  if (step) {
+    const a = ping, b = 1 - ping, S = [B.S0, B.S1], E = [B.E0, B.E1], G = [B.G0, B.G1];
+    let p = P.pStark; drawTo(S[b], p); p.t('Src', 0, B.In.tex); p.t('Prev', 1, S[a].tex); p.u('Amt', V('Stark')); p.u('MaxUV', 1, 1); draw();
+    p = P.pErrFb; drawTo(E[b], p); p.t('Src', 0, S[b].tex); p.t('Prev', 1, E[a].tex); p.u('MaxUV', 1, 1); draw();
+    p = P.pErrMix; drawTo(B.Y, p); p.t('Src', 0, S[b].tex); p.t('Err', 1, E[b].tex); p.u('ErrAmt', V('Error')); p.u('MaxUV', 1, 1); draw();
+    p = P.pTail; drawTo(G[b], p); p.t('Y', 0, B.Y.tex); p.t('Prev', 1, G[a].tex); p.u('Candy', V('Candy')); p.u('Ghost', V('Ghost'));
+    p.u('Texel', 1 / W, 1 / H); p.u('MaxUV', 1, 1); draw();
+    ping = b; haveState = true; lastStep = now;
+  }
+  const p = P.pOut; drawTo(null, p); p.t('Src', 0, B.In.tex); p.t('Fx', 1, (ping ? B.G1 : B.G0).tex);
+  p.u('Wet', V('Wet')); p.u('MaxUV', 1, 1); draw();
+}
+
 let photoWanted = false;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -238,6 +309,9 @@ function frame(now) {
       newFrame = false; upload();
       const dtF = (now - lastProc) / 1000; lastProc = now;
       renderMotion(live ? dtF : 1 / 30);
+    } else if (state.fx === 'lrel') {
+      if (newFrame || live) { upload(); newFrame = false; }
+      renderLrel(now);
     } else {
       if (newFrame || live) { upload(); newFrame = false; }
       renderLiquid(dt);
@@ -279,7 +353,7 @@ function buildControls() {
       row.appendChild(c); row.appendChild(document.createElement('span'));
     } else if (p.type === 'event') {
       const btn = document.createElement('button'); btn.className = 'chip'; btn.textContent = 'Limpiar';
-      btn.onclick = () => { haveState = false; };
+      btn.onclick = () => { haveState = false; if (bufs.cleared) bufs.cleared = false; };
       row.appendChild(btn); row.appendChild(document.createElement('span'));
     } else {
       const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.001; r.value = vals[p.id];
@@ -304,7 +378,7 @@ async function start(kind, arg) {
   try {
     if (!gl) throw new Error('Este navegador no tiene WebGL2.');
     if (!hasFloat) throw new Error('Este navegador no puede usar texturas de 16 bits (WebGL2 EXT_color_buffer_float).');
-    if (!P) { buildPrograms(); buildQuad(); }
+    if (!P) { buildPrograms(); buildQuad(); buildPrivatePrograms(); }
     if (kind === 'camera') {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('La cámara solo funciona si la página se abre con https://');
       await openCamera(arg);
@@ -375,5 +449,6 @@ $('btnClose').onclick = () => { $('save').classList.add('hidden'); $('preview').
 
 buildTabs(); buildControls();
 requestAnimationFrame(frame);
+unlock();
 // atajo para pruebas: ?demo abre el video de demo directo
 if (/[?&]demo\b/.test(location.search)) start('video', 'demo.mp4');
