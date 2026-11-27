@@ -5,7 +5,7 @@ import re, os, json
 here = os.path.dirname(os.path.abspath(__file__))
 src = os.path.join(here, '..', '..', 'rokvid-ffgl', 'src')
 out = {}
-for prefix, fname in (('L', 'LrelPlugLiquid.cpp'), ('M', 'LrelPlugMotion.cpp')):
+for prefix, fname in (('L', 'LrelPlugLiquid.cpp'), ('M', 'LrelPlugMotion.cpp'), ('G', 'LrelPlugGlitch.cpp')):
     text = open(os.path.join(src, fname), encoding='utf-8').read()
     for name, body in re.findall(r'static const char (\w+)\[\] = R"\((.*?)\)";', text, re.S):
         # GLSL 4.10 (Mac) → GLSL ES 3.00 (WebGL2 / iPhone)

@@ -80,6 +80,9 @@
   input[type=color] { justify-self: start; width: 50px; height: 30px; border: 0; border-radius: 8px; padding: 0; background: none; }
   input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
   input[type=color]::-webkit-color-swatch { border: 1px solid var(--line); border-radius: 8px; }
+  .seg { justify-self: start; display: flex; background: rgba(255,255,255,0.08); border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 5px 11px; border-radius: 999px; }
+  .seg button.on { background: var(--text); color: #120d14; }
   .chip { justify-self: start; border: 1px solid var(--line); background: rgba(255,255,255,0.08); color: var(--text);
     font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 999px; }
 
@@ -110,7 +113,7 @@
 
 <section id="start">
   <h1>Lrel<span>.plug</span></h1>
-  <p>Efectos visuales en vivo con la cámara de tu celular: cromo líquido, felpa y movimiento holográfico.</p>
+  <p>Efectos visuales en vivo con la cámara de tu celular: cromo líquido, felpa, movimiento holográfico y vidrio acanalado.</p>
   <button class="big primary" id="btnCam">Abrir cámara</button>
   <button class="big" id="btnFile">Usar un video o foto</button>
   <button class="big" id="btnDemo">Probar con un demo</button>

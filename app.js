@@ -14,6 +14,12 @@ const FX = {
     { id: 'Sensitivity', def: 0.5 }, { id: 'Wet', def: 1 }, { id: 'Motion View', type: 'bool', def: false },
     { id: 'Clear', type: 'event' },
   ] },
+  glitch: { name: 'Glitch', params: [
+    { id: 'Glass', def: 0.8 }, { id: 'Ribs', def: 0.5 }, { id: 'Glass Speed', def: 0.3 }, { id: 'Grain', def: 0.5 },
+    { id: 'Hue', def: 0 }, { id: 'Saturation', def: 0.4 }, { id: 'Prism', def: 0 },
+    { id: 'Palette', type: 'option', options: ['Holo', 'Pastel', 'Acid'], def: 0 }, { id: 'Echo', def: 0 }, { id: 'Wet', def: 1 },
+    { id: 'Clear', type: 'event' },
+  ] },
 };
 // Lrel.plug (recrea RokVid): sus shaders van cifrados en p.enc y solo se abren con el link privado (#k=clave)
 const FX_PRIVATE = { lrel: { name: 'Lrel.plug', params: [
@@ -105,6 +111,8 @@ function buildPrograms() {
     mLum: program(S.M_VS, S.M_FS_LUM, 'Motion lum'), mLK: program(S.M_VS, S.M_FS_LK, 'Motion flow'),
     mSmooth: program(S.M_VS, S.M_FS_SMOOTH, 'Motion smooth'), mFx: program(S.M_VS, S.M_FS_FX, 'Motion fx'),
     mOut: program(S.M_VS, S.M_FS_OUT, 'Motion out'),
+    gColor: program(S.G_VS, S.G_FS_COLOR, 'Glitch prism'), gGlass: program(S.G_VS, S.G_FS_GLASS, 'Glitch glass'),
+    gEcho: program(S.G_VS, S.G_FS_ECHO, 'Glitch echo'), gOut: program(S.G_VS, S.G_FS_OUT, 'Glitch out'),
   };
 }
 
@@ -192,6 +200,9 @@ function ensureBuffers() {
   bufs.In = target(w, h, false);
   if (state.fx === 'liquid') {
     for (const n of ['M', 'B1', 'B2', 'B3', 'B4']) bufs[n] = target(w, h, true);
+  } else if (state.fx === 'glitch') {
+    for (const n of ['A', 'B', 'E0', 'E1']) bufs[n] = target(w, h, true);
+    clearGlitch();
   } else if (state.fx === 'lrel') {
     // como en el plugin: estados de feedback de 8 bits (igual que Jitter) y la mezcla de Error en 16 bits
     bufs.Y = target(w, h, true);
@@ -272,6 +283,29 @@ function renderMotion(dtFrame) {
   p.u('Wet', V('Wet')); p.u('View', V('Motion View') ? 1 : 0); p.u('LowSize', B.lw, B.lh); p.u('MaxUV', 1, 1); draw();
 }
 
+// Lrel.plug Glitch (mismo pipeline que el plugin de Resolume): PRISM → GLASS (+grano, tono, saturación) → ECHO → WET
+let gClock = 0, ribPhase = 0, gPing = 0;
+function clearGlitch() { for (const n of ['E0', 'E1']) { gl.bindFramebuffer(gl.FRAMEBUFFER, bufs[n].fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }
+function renderGlitch(dtRaw) {
+  const dt = Math.min(0.25, Math.max(1 / 240, dtRaw)), f30 = dt * 30, B = bufs;
+  gClock = (gClock + dt) % 1000;
+  ribPhase = (ribPhase + dt * 1.25 * V('Glass Speed')) % 1;
+  const pxK = H / 1080, echo = V('Echo');
+  let p = P.gColor; drawTo(B.A, p); p.t('Src', 0, B.In.tex); p.u('Res', W, H); p.u('PxK', pxK); p.u('Prism', V('Prism'));
+  p.u('Palette', V('Palette')); p.u('Time', gClock); p.u('MaxUV', 1, 1); draw();
+  p = P.gGlass; drawTo(B.B, p); p.t('Src', 0, B.A.tex); p.u('Res', W, H); p.u('PxK', pxK); p.u('Glass', V('Glass'));
+  p.u('Ribs', V('Ribs')); p.u('Phase', ribPhase); p.u('Grain', V('Grain')); p.u('Hue', V('Hue')); p.u('Sat', V('Saturation'));
+  p.u('Time', gClock); p.u('MaxUV', 1, 1); draw();
+  const a = gPing, b = 1 - gPing, E = [B.E0, B.E1];
+  const decay30 = echo > 0 ? 1 - 1 / (1 + 29 * echo) : 0;
+  p = P.gEcho; drawTo(E[b], p); p.t('Cur', 0, B.B.tex); p.t('Prev', 1, E[a].tex); p.u('Echo', echo);
+  p.u('Decay', decay30 > 0 ? Math.pow(decay30, f30) : 0); p.u('Zoom', Math.pow(1 + 0.016 * echo, f30));
+  p.u('Rot', 0.0045 * echo * f30); p.u('Hue', 0.035 * echo * f30); p.u('Aspect', W / H); p.u('MaxUV', 1, 1); draw();
+  gPing = b;
+  p = P.gOut; drawTo(null, p); p.t('Src', 0, B.In.tex); p.t('Fx', 1, E[b].tex); p.u('Wet', V('Wet')); p.u('Dither', 1);
+  p.u('Time', gClock); p.u('MaxUV', 1, 1); draw();
+}
+
 let lastStep = 0;
 function clearLrel() {
   for (const n of ['S0', 'S1', 'E0', 'E1', 'G0', 'G1']) { gl.bindFramebuffer(gl.FRAMEBUFFER, bufs[n].fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -312,6 +346,9 @@ function frame(now) {
     } else if (state.fx === 'lrel') {
       if (newFrame || live) { upload(); newFrame = false; }
       renderLrel(now);
+    } else if (state.fx === 'glitch') {
+      if (newFrame || live) { upload(); newFrame = false; }
+      renderGlitch(dt);
     } else {
       if (newFrame || live) { upload(); newFrame = false; }
       renderLiquid(dt);
@@ -342,7 +379,14 @@ function buildControls() {
     const row = document.createElement('div'); row.className = 'row';
     const lab = document.createElement('label'); lab.textContent = p.id; row.appendChild(lab);
     const vals = state.values[state.fx];
-    if (p.type === 'bool') {
+    if (p.type === 'option') {
+      const seg = document.createElement('div'); seg.className = 'seg';
+      p.options.forEach((name, i) => {
+        const b = document.createElement('button'); b.textContent = name; b.className = vals[p.id] === i ? 'on' : '';
+        b.onclick = () => { vals[p.id] = i; [...seg.children].forEach((c, j) => c.className = j === i ? 'on' : ''); save(); };
+        seg.appendChild(b); });
+      row.appendChild(seg); row.appendChild(document.createElement('span'));
+    } else if (p.type === 'bool') {
       const sw = document.createElement('button'); sw.className = 'switch' + (vals[p.id] ? ' on' : '');
       sw.setAttribute('aria-label', p.id);
       sw.onclick = () => { vals[p.id] = !vals[p.id]; sw.classList.toggle('on', vals[p.id]); save(); };
@@ -353,7 +397,7 @@ function buildControls() {
       row.appendChild(c); row.appendChild(document.createElement('span'));
     } else if (p.type === 'event') {
       const btn = document.createElement('button'); btn.className = 'chip'; btn.textContent = 'Limpiar';
-      btn.onclick = () => { haveState = false; if (bufs.cleared) bufs.cleared = false; };
+      btn.onclick = () => { haveState = false; if (bufs.cleared) bufs.cleared = false; if (state.fx === 'glitch' && bufs.E0) clearGlitch(); };
       row.appendChild(btn); row.appendChild(document.createElement('span'));
     } else {
       const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.001; r.value = vals[p.id];
