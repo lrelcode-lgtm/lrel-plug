@@ -4,9 +4,9 @@
 // ------------------------------------------------------------------ controles de cada efecto
 const FX = {
   liquid: { name: 'Liquid', params: [
-    { id: 'Relief', def: 0.6 }, { id: 'Soft', def: 0.45 }, { id: 'Holo', def: 0.7 }, { id: 'Threshold', def: 0.5 },
+    { id: 'Relief', def: 0.6 }, { id: 'Soft', def: 0.45 }, { id: 'Holo', def: 0 }, { id: 'Threshold', def: 0.5 },
     { id: 'Invert', type: 'bool', def: false }, { id: 'Satin', def: 0.5 }, { id: 'Waves', def: 0.3 },
-    { id: 'Background', type: 'color', def: '#e0c2eb' }, { id: 'Rainbow', def: 0 }, { id: 'Plush', def: 0 },
+    { id: 'Background', type: 'color', def: '#e0c2eb' }, { id: 'Tint', def: 0 }, { id: 'Plush', def: 0 },
     { id: 'Plush Color', type: 'color', def: '#ff6bb3' }, { id: 'Mix', def: 1 }, { id: 'Alpha Shape', type: 'bool', def: false },
   ] },
   motion: { name: 'Motion', params: [
@@ -26,7 +26,7 @@ const FX_PRIVATE = { lrel: { name: 'Lrel.plug', params: [
   { id: 'Error', def: 0 }, { id: 'Candy', def: 0 }, { id: 'Stark', def: 0 }, { id: 'Ghost', def: 0 }, { id: 'Wet', def: 1 },
   { id: 'Feedback 30 fps', type: 'bool', def: true }, { id: 'Clear', type: 'event' },
 ] } };
-const STORE = 'lrelweb.v1';
+const STORE = 'lrelweb.v2';   // v2: Liquid con colores originales (Tint), sin Rainbow
 const state = { fx: 'liquid', values: {}, quality: 1280 };
 function initValues(k) { state.values[k] = {}; for (const p of FX[k].params) if (p.type !== 'event') state.values[k][p.id] = p.def; }
 for (const k in FX) { state.values[k] = {}; for (const p of FX[k].params) if (p.type !== 'event') state.values[k][p.id] = p.def; }
@@ -262,7 +262,7 @@ function renderLiquid(dt) {
   } else furState = false;
   const s = P.lShade; drawTo(null, s);
   s.t('Src', 0, bufs.In.tex); s.t('H', 1, bufs.B2.tex); s.t('H2', 2, bufs.B4.tex); s.t('Vel', 3, (furPing ? bufs.V1 : bufs.V0).tex);
-  s.u('Texel', 1 / W, 1 / H); s.u('Relief', V('Relief')); s.u('Holo', V('Holo')); s.u('Rainbow', V('Rainbow'));
+  s.u('Texel', 1 / W, 1 / H); s.u('Relief', V('Relief')); s.u('Holo', V('Holo')); s.u('Tint', V('Tint'));
   s.u('Satin', V('Satin')); s.u('Plush', V('Plush')); s.u('PlushCol', ...hex2rgb(V('Plush Color')));
   s.u('PxScale', H / 1080); s.u('Time', clock); s.u('FurTime', furClock); s.u('Mix', V('Mix')); s.u('Aspect', W / H);
   s.u('Bg', ...hex2rgb(V('Background'))); s.u('MaxUV', 1, 1); draw();
